@@ -4,9 +4,17 @@ author: gi-org-pl
 
 inputs:
   bump:
-    description: Part of the version to increase, patch, minor or major
+    description: Part of the version to increase, patch, minor or major. Ignored when `title` is set
     required: false
     default: patch
+  title:
+    description: Title of the merged pull request in the Conventional Commits form, such as the message of a squash commit, which picks the part to increase. `feat` increases the minor version, a `!` before the colon the major version, and every other type the patch version. Any other title fails the action. Only its first line is read
+    required: false
+    default: ''
+  dry-run:
+    description: Only work out the next version and set the output, without releasing it, for example to check a pull request title
+    required: false
+    default: 'false'
   token:
     description: Token that can create releases in the repository
     required: false
@@ -18,7 +26,7 @@ inputs:
 
 outputs:
   version:
-    description: The released version, empty when the commit was already released
+    description: The released version, empty when the commit was already released. With `dry-run`, the version a release would get
     value: ${{ steps.release.outputs.version }}
 
 runs:
@@ -30,5 +38,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         BUMP: ${{ inputs.bump }}
+        DRY_RUN: ${{ inputs.dry-run }}
         GH_TOKEN: ${{ inputs.token }}
+        TITLE: ${{ inputs.title }}
       run: ${{ github.action_path }}/release.sh "$BUMP"

@@ -93,3 +93,79 @@ jobs:
           test "$(remote_tag v2)" = "$(git rev-parse HEAD)"
           test "$(grep -c '^release create' "$RUNNER_TEMP/gh.log")" = 4
           grep -q -- '--notes-start-tag v1.1.0' "$RUNNER_TEMP/gh.log"
+
+  title:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Create a released repository and a fake gh
+        run: |
+          git init --quiet --bare "$RUNNER_TEMP/origin.git"
+          git init --quiet --initial-branch=main "$RUNNER_TEMP/repo"
+          cd "$RUNNER_TEMP/repo"
+          git remote add origin "file://$RUNNER_TEMP/origin.git"
+          git commit --quiet --allow-empty -m "Add the action"
+          git tag v1.2.3
+          git push --quiet -u origin main --tags
+          git commit --quiet --allow-empty -m "Change the action"
+          git push --quiet
+          mkdir "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/gh" <<'GH'
+          #!/usr/bin/env bash
+          echo "$*" >> "$RUNNER_TEMP/gh.log"
+          if [ "$1 $2" = "release create" ]; then
+            git push --quiet origin "$5:refs/tags/$3"
+          fi
+          GH
+          chmod +x "$RUNNER_TEMP/bin/gh"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Work out the version of a fix
+        id: fix
+        uses: ./
+        with:
+          title: 'fix(plan): Keep the plan'
+          dry-run: true
+          working-directory: ${{ runner.temp }}/repo
+      - name: Work out the version of a feature, ignoring the bump
+        id: feature
+        uses: ./
+        with:
+          bump: major
+          title: 'feat: Add an input'
+          dry-run: true
+          working-directory: ${{ runner.temp }}/repo
+      - name: Refuse a title that is not a Conventional Commit
+        id: invalid
+        continue-on-error: true
+        uses: ./
+        with:
+          title: 'Update the dependencies'
+          dry-run: true
+          working-directory: ${{ runner.temp }}/repo
+      - name: Check that nothing was released
+        env:
+          FIX: ${{ steps.fix.outputs.version }}
+          FEATURE: ${{ steps.feature.outputs.version }}
+          INVALID: ${{ steps.invalid.outcome }}
+        run: |
+          test "$FIX" = v1.2.4
+          test "$FEATURE" = v1.3.0
+          test "$INVALID" = failure
+          test ! -e "$RUNNER_TEMP/gh.log"
+          test -z "$(git -C "$RUNNER_TEMP/repo" ls-remote origin 'refs/tags/v1.2.4' 'refs/tags/v1.3.0')"
+      - name: Release a breaking change from a squash commit message
+        id: breaking
+        uses: ./
+        with:
+          title: "feat!: Drop an input (#12)\n\nThe input was renamed."
+          working-directory: ${{ runner.temp }}/repo
+      - name: Check the major release
+        working-directory: ${{ runner.temp }}/repo
+        env:
+          BREAKING: ${{ steps.breaking.outputs.version }}
+        run: |
+          test "$BREAKING" = v2.0.0
+          test "$(git ls-remote origin refs/tags/v2.0.0 | cut -f1)" = "$(git rev-parse HEAD)"
+          test "$(git ls-remote origin refs/tags/v2 | cut -f1)" = "$(git rev-parse HEAD)"

@@ -34,3 +34,4 @@ jobs:
         uses: ./
         with:
           bump: ${{ inputs.bump || 'patch' }}
+          title: ${{ github.event.head_commit.message }}
